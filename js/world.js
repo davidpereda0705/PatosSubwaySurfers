@@ -5,12 +5,13 @@ const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random(
 const pick = a => a[Math.random() * a.length | 0];
 
 const BIOMES = [
-  { name: 'El estanque', top: '#2f9be0', low: '#cdeff2', grass: '#8fd14f', leaf: '#7cc84a', water: '#2fb3bd', wood: '#ffffff', sun: '#fff3d6', sunI: 2.6, amb: 1.7, hill: '#7fc79a', glow: '#fff0b0', bits: '#ffffff', fall: -.3 },
-  { name: 'Otoño', top: '#e2703a', low: '#ffd9a0', grass: '#d9b04a', leaf: '#ff8a2a', water: '#c98a6a', wood: '#ffdcb8', sun: '#ffc27a', sunI: 2.5, amb: 1.4, hill: '#c9764a', glow: '#ffe08a', bits: '#ff7a1a', fall: -1.6 },
-  { name: 'Noche de luciérnagas', top: '#0c1445', low: '#3a4a8c', grass: '#3f7a5a', leaf: '#3a7a68', water: '#23407a', wood: '#9aa4d8', sun: '#a9bcff', sunI: 1.5, amb: 1.25, hill: '#26356b', glow: '#ffd95a', bits: '#f4ff7a', fall: .35 },
-  { name: 'Invierno', top: '#6fa8dc', low: '#eef6fb', grass: '#f4f8ff', leaf: '#dfeefa', water: '#8cc4dc', wood: '#e8eef8', sun: '#ffffff', sunI: 2.1, amb: 1.7, hill: '#c4d8ea', glow: '#fff0b0', bits: '#ffffff', fall: -2.2 },
+  { name: 'El estanque', top: '#35b0f5', low: '#c4f1fb', grass: '#97dd45', leaf: '#74d043', water: '#4be3f2', wood: '#ffffff', sun: '#fff3d6', sunI: 1.35, amb: 1.85, hill: '#7fc79a', glow: '#fff0b0', bits: '#ffffff', fall: -.3 },
+  { name: 'Otoño', top: '#e2703a', low: '#ffd9a0', grass: '#d9b04a', leaf: '#ff8a2a', water: '#c98a6a', wood: '#ffdcb8', sun: '#ffc27a', sunI: 1.5, amb: 1.7, hill: '#c9764a', glow: '#ffe08a', bits: '#ff7a1a', fall: -1.6 },
+  { name: 'Noche de luciérnagas', night: true, top: '#0c1445', low: '#3a4a8c', grass: '#3f7a5a', leaf: '#3a7a68', water: '#23407a', wood: '#9aa4d8', sun: '#a9bcff', sunI: 1.1, amb: 1.7, hill: '#26356b', glow: '#ffd95a', bits: '#f4ff7a', fall: .35 },
+  { name: 'Invierno', top: '#6fa8dc', low: '#eef6fb', grass: '#f4f8ff', leaf: '#dfeefa', water: '#8cc4dc', wood: '#e8eef8', sun: '#ffffff', sunI: 1.05, amb: 1.95, hill: '#c4d8ea', glow: '#fff0b0', bits: '#ffffff', fall: -2.2 },
 ];
 const COLOR_KEYS = ['top', 'low', 'grass', 'leaf', 'water', 'wood', 'sun', 'hill', 'glow', 'bits'];
+const WHITE = new THREE.Color('#ffffff');
 for (const b of BIOMES) for (const k of COLOR_KEYS) b[k] = new THREE.Color(b[k]);
 
 class World {
@@ -21,30 +22,52 @@ class World {
     this.obs = []; this.corn = []; this.items = []; this.pool = {};
     scene.fog = new THREE.Fog('#ffffff', 45, 125);
 
-    this.hemi = new THREE.HemisphereLight('#ffffff', '#b8a888', 1.7); scene.add(this.hemi);
+    this.hemi = new THREE.AmbientLight('#f0ecff', 1.8); scene.add(this.hemi);
     const sun = this.sun = new THREE.DirectionalLight('#ffffff', 2.5);
     sun.position.set(-9, 17, 7); sun.target.position.set(0, 0, -9); sun.castShadow = true;
-    sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -.0006; sun.shadow.normalBias = .04;
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .04;
     Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 26, bottom: -18, near: 1, far: 60 });
     scene.add(sun, sun.target);
 
     this.skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: new THREE.Color() }, low: { value: new THREE.Color() } },
-      vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-      fragmentShader: 'uniform vec3 top, low; varying float h; void main(){ gl_FragColor = vec4(mix(low, top, smoothstep(.0,.5,h)),1.);\n#include <colorspace_fragment>\n}' });
+      vertexShader: 'varying vec3 dir; void main(){ dir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: 'uniform vec3 top, low; varying vec3 dir; void main(){ vec3 d = normalize(dir); float a = atan(d.x, d.z), h = (d.y + .012 * sin(a * 9.) + .006 * sin(a * 23.)) * 13., s = floor(h), w = fwidth(h); h = s + smoothstep(1. - w, 1., h - s); gl_FragColor = vec4(mix(low, top, clamp(h / 5., 0., 1.)),1.);\n#include <colorspace_fragment>\n}' });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16), this.skyMat); scene.add(this.sky);
-    this.buildHills(); this.buildWater(); this.buildBits();
+    this.buildClouds(); this.buildHills(); this.buildWater(); this.buildBits();
 
     this.chunks = Array.from({ length: CHUNKS }, (_, i) => { const g = this.buildChunk(i); this.track.add(g); return g; });
-    this.cornMesh = new THREE.InstancedMesh(cornGeometry(), MAT.corn, 260);
-    this.cornMesh.frustumCulled = false; this.cornMesh.castShadow = true; scene.add(this.cornMesh);
+    this.cornMesh = cornModel().instanced(MAT.corn, 260); this.cornMesh.castShadow = true; scene.add(this.cornMesh);
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
     this.reset();
+  }
+
+  buildClouds() { // sol y nubes pintados, fijos en el cielo
+    const paint = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, fog: false }); };
+    const put = (mat, a, y, r, w, h, order) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.set(Math.sin(a) * r, y, -Math.cos(a) * r); m.rotation.y = -a; m.renderOrder = order; this.sky.add(m); };
+    this.sunMat = paint(256, 256, g => {
+      g.translate(128, 128); g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = INK; g.fillStyle = '#ffffff';
+      g.beginPath(); for (let i = 0; i < 28; i++) { const r = i % 2 ? 86 : 116, a = i / 28 * Math.PI * 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.stroke(); g.fill();
+      g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(0, 0, 70, 0, 7); g.fill();
+    });
+    this.moonMat = paint(256, 256, g => {
+      const path = () => { g.beginPath(); g.arc(128, 128, 92, -.9, 2.47, false); g.quadraticCurveTo(150, 150, 128 + Math.cos(-.9) * 92, 128 + Math.sin(-.9) * 92); g.closePath(); };
+      g.lineJoin = 'round'; g.lineWidth = 18; g.strokeStyle = INK; path(); g.stroke(); g.fillStyle = '#fff3c0'; g.fill();
+    });
+    this.cloudMats = [[[70, 118, 42], [130, 84, 60], [200, 74, 66], [262, 100, 52], [318, 124, 38]], [[64, 120, 36], [122, 92, 54], [186, 108, 44], [250, 88, 56], [312, 122, 36]]].map(blobs => paint(384, 192, g => {
+      const shape = grow => { g.beginPath(); for (const [x, y, r] of blobs) { g.moveTo(x + r + grow, y); g.arc(x, y, r + grow, 0, 7); } g.rect(66 - grow, 118, 252 + grow * 2, 44 + grow); g.fill(); };
+      g.fillStyle = INK; shape(6); g.fillStyle = '#c9ddf2'; shape(0);
+      g.globalCompositeOperation = 'source-atop'; g.fillStyle = '#ffffff'; g.translate(-7, -17);
+      g.beginPath(); for (const [x, y, r] of blobs) { g.moveTo(x + r - 5, y); g.arc(x, y, r - 5, 0, 7); } g.fill();
+    }));
+    put(this.sunMat, .42, 62, 285, 62, 62, 1); put(this.moonMat, .36, 52, 285, 50, 50, 1);
+    [[-.62, 58, 88], [-.2, 74, 64], [.2, 50, 74], [.74, 66, 92], [1.3, 60, 90], [2, 66, 100], [2.6, 52, 84], [3.15, 78, 96], [3.7, 56, 92], [4.3, 70, 100], [5, 60, 90]].forEach(([a, y, w], i) => put(this.cloudMats[i % 2], a, y, 262, w, w / 2, 2));
   }
 
   buildHills() {
     this.hills = new THREE.Group(); this.scene.add(this.hills);
     this.hillMats = [.0, .35].map(() => new THREE.MeshBasicMaterial({ fog: false, side: THREE.DoubleSide }));
+    this.ridgeMats = this.hillMats.map(m => m.clone()); // línea de tinta sobre la cresta
     [[230, 30, 5], [190, 19, 8]].forEach(([r, h, f], k) => {
       const n = 120, p = [], idx = [];
       for (let i = 0; i <= n; i++) {
@@ -53,20 +76,21 @@ class World {
         if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(idx);
-      this.hills.add(new THREE.Mesh(g, this.hillMats[k]));
+      const ridge = new THREE.Mesh(g, this.ridgeMats[k]); ridge.position.y = 1.1 - k * .15; ridge.scale.set(1.004, 1, 1.004);
+      this.hills.add(new THREE.Mesh(g, this.hillMats[k]), ridge);
     });
   }
 
   buildWater() {
     const c = document.createElement('canvas'); c.width = c.height = 256;
-    const g = c.getContext('2d'); g.fillStyle = '#e4e4e4'; g.fillRect(0, 0, 256, 256); g.lineCap = 'round';
-    for (let i = 0; i < 26; i++) {
+    const g = c.getContext('2d'); g.fillStyle = '#d2d2d2'; g.fillRect(0, 0, 256, 256); g.lineCap = 'round';
+    for (let i = 0; i < 13; i++) {
       const x = rnd(20, 200), y = rnd(10, 246), w = rnd(14, 44);
-      g.strokeStyle = i % 3 ? '#ffffff' : '#cfcfcf'; g.lineWidth = rnd(2, 5);
+      g.strokeStyle = i % 3 ? '#ffffff' : '#aeb6c0'; g.lineWidth = rnd(5, 8);
       g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + w / 2, y - 7, x + w, y); g.stroke();
     }
     const t = this.waterTex = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(20, 24); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
-    this.waterMat = bendable(new THREE.MeshLambertMaterial({ map: t }));
+    this.waterMat = toon({ map: t });
     const w = new THREE.Mesh(new THREE.PlaneGeometry(200, 240, 1, 60), this.waterMat);
     w.rotation.x = -Math.PI / 2; w.position.y = -.85; w.receiveShadow = true; w.frustumCulled = false; this.scene.add(w);
   }
@@ -83,10 +107,11 @@ class World {
   buildChunk(k) {
     const wood = new Builder(), grass = new Builder(), leaf = new Builder(), solid = new Builder(), glow = new Builder();
     const tones = [['#d79a5c', '#cd8f52', '#dda468'], ['#e6b378', '#dfaa6e', '#ecbb82']];
+    wood.box(7.4, .04, CHUNK, '#6b3d22', 0, -.2, -CHUNK / 2, { ink: 0 }); // fondo oscuro: las juntas parecen líneas dibujadas
     for (let i = 0; i < CHUNK; i++) for (let l = -1; l <= 1; l++)
-      wood.box(LANE - .1, .2, .93, pick(tones[l ? 0 : 1]), l * LANE, -.1, -i - .5);
+      wood.box(LANE - .1, .2, .93, pick(tones[l ? 0 : 1]), l * LANE, -.1, -i - .5, { ink: 0 });
     for (const s of [-1, 1]) {
-      wood.box(.22, .34, CHUNK, '#8f5a2c', s * 3.72, -.06, -CHUNK / 2).box(.1, .1, CHUNK, '#6e4220', s * 1.2, -.13, -CHUNK / 2);
+      wood.box(.22, .34, CHUNK, '#8f5a2c', s * 3.72, -.06, -CHUNK / 2).box(.1, .1, CHUNK, '#6e4220', s * 1.2, -.13, -CHUNK / 2, { ink: 0 });
       for (let z = 2.5; z < CHUNK; z += 5) {
         wood.cyl(.17, .19, 1.7, '#8f5a2c', s * 3.95, -.1, -z, { seg: 8 }).cyl(.2, .2, .1, '#fff4dc', s * 3.95, .78, -z, { seg: 8 });
       }
@@ -94,11 +119,12 @@ class World {
       solid.cyl(.09, .13, 4, '#2f4a50', s * 4.35, 1.4, -lz, { seg: 8 }).box(.9, .09, .09, '#2f4a50', s * 4.0, 3.4, -lz).cone(.36, .26, '#2f4a50', s * 3.65, 3.3, -lz, { seg: 8 });
       glow.ball(.23, '#ffffff', s * 3.65, 3.06, -lz, { seg: 10 });
       // orilla
-      grass.box(70, 1.4, CHUNK, '#e6f2dc', s * 46.4, -.55, -CHUNK / 2).box(2.4, 1, CHUNK, '#d8c79a', s * 11, -.75, -CHUNK / 2, { rz: s * .3 });
+      grass.box(70, 1.4, CHUNK, '#e6f2dc', s * 46.4, -.55, -CHUNK / 2, { ink: 0 }).box(2.4, 1, CHUNK, '#f0dca0', s * 11, -.75, -CHUNK / 2, { rz: s * .3, ink: 0 });
+      for (let i = 0; i < 9; i++) grass.cyl(1, 1, .02, '#c6e3b4', s * rnd(14, 34), .155, -rnd(3, CHUNK - 3), { sx: rnd(1, 2.6), sz: rnd(.6, 1.4), ink: 0 }); // manchas planas de hierba
       for (let i = 0; i < 9; i++) this.plant(s, i, leaf, solid);
       for (let i = 0; i < 7; i++) { // nenúfares
         const x = s * rnd(5.2, 9.4), z = -rnd(1, CHUNK - 1), r = rnd(.35, .7);
-        leaf.cyl(r, r, .05, pick(['#bfe8a0', '#a5dc88']), x, -.8, z, { seg: 12 });
+        leaf.cyl(r, r, .05, pick(['#bfe8a0', '#a5dc88']), x, -.8, z, { seg: 14, ink: .4 });
         if (Math.random() < .45) for (let p = 0; p < 6; p++) solid.ball(.13, p % 2 ? '#ff9ac0' : '#ffc4da', x + Math.cos(p * 1.05) * .13, -.66, z + Math.sin(p * 1.05) * .13, { sy: 1.5, seg: 8 });
       }
       for (let i = 0; i < 5; i++) { // juncos
@@ -114,7 +140,7 @@ class World {
     if (k % 2 === 0) this.house(solid, glow, k % 4 ? -1 : 1);
     const g = new THREE.Group();
     g.add(wood.mesh(MAT.wood, false), grass.mesh(MAT.grass, false), leaf.mesh(MAT.leaf), solid.mesh(), glow.mesh(MAT.glow, false));
-    g.children.forEach(m => { m.frustumCulled = false; });
+    g.traverse(m => { m.frustumCulled = false; });
     return g;
   }
 
@@ -218,7 +244,10 @@ class World {
     mix(MAT.grass.color, 'grass'); mix(MAT.leaf.color, 'leaf'); mix(MAT.wood.color, 'wood'); mix(MAT.glow.color, 'glow'); mix(this.waterMat.color, 'water');
     mix(this.sun.color, 'sun'); mix(this.bitMat.color, 'bits'); mix(this.hillMats[1].color, 'hill');
     this.hillMats[0].color.copy(this.hillMats[1].color).lerp(this.scene.fog.color, .5);
+    this.ridgeMats.forEach((m, k) => m.color.copy(this.hillMats[k].color).multiplyScalar(.45));
+    this.sunMat.color.copy(MAT.glow.color); for (const m of this.cloudMats) m.color.copy(this.scene.fog.color).lerp(WHITE, .45);
     this.sun.intensity = num('sunI'); this.hemi.intensity = num('amb'); this.fall = num('fall');
+    this.moonMat.visible = !!b.night; this.sunMat.visible = !b.night;
     if (i !== this.biome) { this.biome = i; return b.name; }
   }
 
@@ -234,7 +263,7 @@ class World {
     this.corn = this.corn.filter(c => c.d > this.dist - 8);
     this.q.setFromAxisAngle(this.up, time * 3);
     let n = 0; for (const c of this.corn) this.cornMesh.setMatrixAt(n++, this.m4.compose(this.v.set(c.x, c.y, this.dist - c.d), this.q, this.one));
-    this.cornMesh.count = n; this.cornMesh.instanceMatrix.needsUpdate = true;
+    this.cornMesh.count = this.cornMesh.line.count = n; this.cornMesh.instanceMatrix.needsUpdate = true;
     const p = this.bitPos;
     for (let i = 0; i < p.length; i += 3) {
       p[i] += Math.sin(time + i) * dt * .8; p[i + 1] += this.fall * dt; p[i + 2] += ds * .8;

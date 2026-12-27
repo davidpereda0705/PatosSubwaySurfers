@@ -24,13 +24,12 @@ const Game = {
     const c = document.createElement('canvas'), r = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true });
     r.setSize(224, 224, false);
     const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, .1, 20); cam.position.set(-1.7, 1.7, -3.9); cam.lookAt(0, 1, 0);
-    const l = new THREE.DirectionalLight('#fff', 2.4); l.position.set(-3, 5, -4); s.add(l, new THREE.HemisphereLight('#fff', '#c9b48c', 1.9));
+    const l = new THREE.DirectionalLight('#fff', 1.35); l.position.set(-3, 5, -4); s.add(l, new THREE.AmbientLight('#f0ecff', 1.85));
     for (const d of DUCKS) { const m = makeDuck(d.id); s.add(m); r.render(s, cam); this.thumbs[d.id] = c.toDataURL(); s.remove(m); }
     r.dispose(); r.forceContextLoss();
   },
   buildFx() {
-    this.fx = new THREE.InstancedMesh(new THREE.SphereGeometry(.12, 6, 5), bendable(new THREE.MeshLambertMaterial()), 90);
-    this.fx.frustumCulled = false; this.scene.add(this.fx); this.parts = Array.from({ length: 90 }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() })); this.fxi = 0;
+    this.fx = new Builder().ball(.15, '#ffffff', 0, 0, 0, { seg: 10 }).instanced(MAT.puff, 90); this.scene.add(this.fx); this.parts = Array.from({ length: 90 }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() })); this.fxi = 0;
     this.parts.forEach((_, i) => this.fx.setColorAt(i, new THREE.Color('#fff')));
   },
   burst(n, color, x, y, z, pow = 4) {
@@ -146,6 +145,7 @@ const Game = {
     c.position.set(x + rnd(-s, s), y + rnd(-s, s), z);
     c.lookAt(px + this.off * (1 - e), low + (1.3 - low) * e + this.cy, -5.5 * e);
     bend.uBend.value.x = this.mode === 'menu' ? 0 : Math.sin(this.world.dist / 170) * .0013 * e;
+    this.world.sun.position.z = -9 + 16 * (2 * e - 1); // la luz siempre cae del lado de la cámara
     this.world.sky.position.copy(c.position); this.world.hills.position.set(c.position.x, 0, c.position.z);
   },
   // Si el equipo va justo, baja la resolución.

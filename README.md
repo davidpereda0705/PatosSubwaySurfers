@@ -1,6 +1,8 @@
 # Pato a la fuga
 
-Juego web 3D de carrera infinita: un pato huye de un cocinero por el muelle de un estanque.
+Juego web de carrera infinita con aspecto de dibujo animado 2D: un pato huye de un cocinero por el muelle de un estanque.
+
+La pista es 3D por dentro, pero se dibuja con colores planos de dos tonos y contorno de tinta (`toon` e `inkMat` en `js/models.js`).
 
 **Para jugar:** abre `index.html` en el navegador. No hay que instalar ni compilar nada.
 

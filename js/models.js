@@ -10,10 +10,46 @@ function bendable(mat) {
   };
   return mat;
 }
-const lambert = o => bendable(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }));
+// Color plano de dibujo animado: solo dos tonos, luz y sombra, con el corte limpio.
+function toon(o) {
+  const mat = bendable(new THREE.MeshToonMaterial(o)), base = mat.onBeforeCompile;
+  mat.onBeforeCompile = s => {
+    base(s);
+    s.fragmentShader = s.fragmentShader.replace('#include <gradientmap_pars_fragment>',
+      'vec3 getGradientIrradiance(vec3 n, vec3 l) { float d = dot(n, l), w = fwidth(d) + .005; return vec3(smoothstep(.12 - w, .12 + w, d)); }');
+  };
+  return mat;
+}
+const painted = o => toon({ vertexColors: true, ...o });
+// Contorno de tinta: una copia algo más gruesa del modelo de la que solo se ven las caras de atrás.
+const INK = '#2b1b30';
+const inkMat = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
+inkMat.onBeforeCompile = s => {
+  s.uniforms.uBend = bend.uBend;
+  s.vertexShader = 'uniform vec2 uBend;\nattribute vec3 ink;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    vec3 dir = ink;
+    #ifdef USE_INSTANCING
+      dir = mat3(instanceMatrix) * dir;
+    #endif
+    float thick = length(dir); dir = normalMatrix * dir;
+    if (thick > .0001) mvPosition.xyz += normalize(dir) * thick * .0062 * clamp(-mvPosition.z, 1., 17.);
+    mvPosition.xy += uBend * mvPosition.z * mvPosition.z;
+    gl_Position = projectionMatrix * mvPosition;`);
+};
+// Burbuja plana: borde marcado y un brillo.
+const bubbleMaterial = color => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: { color: { value: new THREE.Color(color) }, uBend: bend.uBend },
+  vertexShader: 'uniform vec2 uBend; varying vec3 n, v; void main(){ vec4 p = modelViewMatrix * vec4(position,1.); n = normalize(normalMatrix * normal); v = normalize(-p.xyz); p.xy += uBend * p.z * p.z; gl_Position = projectionMatrix * p; }',
+  fragmentShader: `uniform vec3 color; varying vec3 n, v; void main(){
+    vec3 m = normalize(n); float d = dot(m, normalize(v)), rim = 1. - smoothstep(.34, .38, d), shine = smoothstep(.955, .965, dot(m, normalize(vec3(-.5, .6, .65))));
+    gl_FragColor = vec4(mix(color, vec3(1.), max(shine, rim * .55)), max(.2, max(rim * .85, shine * .9)));
+    #include <colorspace_fragment>
+  }`,
+});
 const MAT = {
-  solid: lambert(), grass: lambert(), leaf: lambert(), wood: lambert(),
-  corn: lambert({ emissive: 0x6b4300 }),
+  solid: painted(), grass: painted(), leaf: painted(), wood: painted(),
+  corn: painted({ emissive: 0x3a2400 }),
+  puff: bendable(new THREE.MeshBasicMaterial({ vertexColors: true })),
   glow: bendable(new THREE.MeshBasicMaterial({ vertexColors: true })),
 };
 
@@ -24,8 +60,10 @@ class Builder {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0)),
       new THREE.Vector3(o.sx || 1, o.sy || 1, o.sz || 1));
-    geo.applyMatrix4(m);
-    this.parts.push([geo, new THREE.Color(color)]);
+    geo.applyMatrix4(m); geo.computeBoundingSphere();
+    // grosor del contorno: fino en piezas pequeñas; o.ink lo fija a mano (0 = sin contorno)
+    const ink = o.ink ?? Math.max(0, Math.min(1, (geo.boundingSphere.radius - .05) / .2));
+    this.parts.push([geo, new THREE.Color(color), ink]);
     return this;
   }
   box(w, h, d, c, x, y, z, o) { return this.add(new THREE.BoxGeometry(w, h, d, 1, 1, Math.max(1, Math.ceil(d / 3))), c, x, y, z, o); }
@@ -33,6 +71,28 @@ class Builder {
   cyl(r0, r1, h, c, x, y, z, o) { return this.add(new THREE.CylinderGeometry(r0, r1, h, o?.seg || 14), c, x, y, z, o); }
   cone(r, h, c, x, y, z, o) { return this.add(new THREE.ConeGeometry(r, h, o?.seg || 14), c, x, y, z, o); }
   torus(r, t, c, x, y, z, o) { return this.add(new THREE.TorusGeometry(r, t, 8, 18, o?.arc || Math.PI * 2), c, x, y, z, o); }
+  // Contorno: cada vértice se empuja según la media de las caras que lo tocan, para no abrir las esquinas.
+  inkGeometry() {
+    const pos = [], out = [];
+    for (const [g, , ink] of this.parts) {
+      if (ink <= 0) continue;
+      const p = g.attributes.position.array, q = g.attributes.normal.array, sums = new Map(), keys = [];
+      for (let i = 0; i < p.length; i += 3) {
+        const key = Math.round(p[i] * 2000) + ',' + Math.round(p[i + 1] * 2000) + ',' + Math.round(p[i + 2] * 2000);
+        let list = sums.get(key); if (!list) sums.set(key, list = []); keys.push(list);
+        if (!list.some(v => v[0] * q[i] + v[1] * q[i + 1] + v[2] * q[i + 2] > .999)) list.push([q[i], q[i + 1], q[i + 2]]);
+      }
+      for (const list of sums.values()) {
+        const v = [0, 1, 2].map(k => list.reduce((s, a) => s + a[k], 0)), len = Math.hypot(...v) || 1; list.dir = v.map(a => a / len * ink);
+      }
+      for (let i = 0; i < p.length; i++) pos.push(p[i]);
+      for (const list of keys) out.push(...list.dir);
+    }
+    if (!pos.length) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('ink', new THREE.Float32BufferAttribute(out, 3));
+    return geo;
+  }
   geometry() {
     const n = this.parts.reduce((s, [g]) => s + g.attributes.position.count, 0);
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
@@ -49,8 +109,14 @@ class Builder {
     return out;
   }
   mesh(mat = MAT.solid, shadow = true) {
-    const m = new THREE.Mesh(this.geometry(), mat);
-    m.castShadow = shadow; m.receiveShadow = true;
+    const ink = this.inkGeometry(), m = new THREE.Mesh(this.geometry(), mat);
+    m.castShadow = shadow; m.receiveShadow = mat === MAT.wood || mat === MAT.grass; // el resto, sin sombras sobre sí mismo
+    if (ink) m.add(new THREE.Mesh(ink, inkMat));
+    return m;
+  }
+  instanced(mat, count) { // el contorno comparte las posiciones con la malla principal
+    const ink = this.inkGeometry(), m = new THREE.InstancedMesh(this.geometry(), mat, count), line = new THREE.InstancedMesh(ink, inkMat, count);
+    line.instanceMatrix = m.instanceMatrix; m.add(line); m.line = line; m.frustumCulled = line.frustumCulled = false;
     return m;
   }
 }
@@ -82,16 +148,16 @@ function makeDuck(id) {
   const h = new Builder().ball(.42, L.head, 0, .28, -.04, { seg: 22 })
     .ball(.24, L.beak, 0, .2, -.5, { sx: 1.05, sy: .36, sz: 1.15 }).ball(.2, '#d95f0c', 0, .11, -.44, { sx: .95, sy: .3, sz: 1 });
   for (const s of [-1, 1]) {
-    if (id === 'pirata' && s === 1) h.ball(.135, '#1c1c22', s * .24, .38, -.33, { sz: .6 });
-    else h.ball(.125, '#ffffff', s * .22, .38, -.33).ball(.075, '#1a1a22', s * .235, .385, -.425).ball(.024, '#ffffff', s * .22 + .03, .42, -.49);
+    if (id === 'pirata' && s === 1) h.ball(.165, '#1c1c22', s * .2, .4, -.33, { sy: 1.1, sz: .7 });
+    else h.ball(.165, '#ffffff', s * .19, .42, -.32, { sy: 1.3, sz: .8 }).ball(.085, '#1a1a22', s * .175, .41, -.425, { sy: 1.35, sz: .6, ink: 0 }).ball(.032, '#ffffff', s * .175 + .03, .47, -.475, { ink: 0 });
   }
   if (id === 'patito') h.cone(.05, .24, L.head, 0, .74, 0, { rx: .4 }).cone(.045, .2, L.head, .08, .71, .03, { rx: .5, rz: -.5 }).cone(.045, .2, L.head, -.08, .71, .03, { rx: .5, rz: .5 });
-  if (id === 'pirata') h.torus(.405, .03, '#1c1c22', 0, .36, -.04, { rx: Math.PI / 2, ry: .25 }).cyl(.28, .42, .26, '#1c1c22', 0, .69, -.02).box(1.05, .3, .1, '#1c1c22', 0, .67, -.32, { rx: -.15 }).ball(.09, '#fff', 0, .7, -.38, { sz: .5 }).box(.26, .04, .04, '#fff', 0, .59, -.38);
+  if (id === 'pirata') h.torus(.405, .03, '#1c1c22', 0, .4, -.04, { rx: Math.PI / 2, ry: .25, ink: 0 }).cyl(.28, .42, .26, '#1c1c22', 0, .76, .02).box(1.05, .28, .1, '#33303f', 0, .8, -.26, { rx: -.15 }).ball(.09, '#fff', 0, .84, -.32, { sz: .5, ink: 0 }).box(.26, .04, .04, '#fff', 0, .73, -.32, { ink: 0 });
   if (id === 'ninja') h.cyl(.43, .43, .13, '#c8202c', 0, .56, -.04).box(.1, .05, .5, '#c8202c', .1, .5, .56, { rx: .4, ry: .3 }).box(.1, .05, .42, '#a11722', -.06, .46, .54, { rx: .7, ry: -.2 });
   if (id === 'rey') { h.cyl(.29, .27, .16, '#f5b915', 0, .7, 0); for (let i = 0; i < 6; i++) h.cone(.085, .22, '#f5b915', Math.cos(i * 1.047) * .24, .87, Math.sin(i * 1.047) * .24).ball(.04, '#e0304a', Math.cos(i * 1.047) * .24, .99, Math.sin(i * 1.047) * .24, { seg: 8 }); }
   head.add(h.mesh());
   if (id === 'astro') {
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(.66, 20, 14), bendable(new THREE.MeshPhongMaterial({ color: 0xbfe9ff, transparent: true, opacity: .28, shininess: 120, depthWrite: false })));
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(.66, 20, 14), bubbleMaterial('#bfe9ff'));
     glass.position.set(0, .26, -.14); head.add(glass);
   }
   const wings = [-1, 1].map(s => {
@@ -162,7 +228,7 @@ const OBST = {
     const g = new THREE.Group(), b = new Builder();
     for (const s of [-1, 1]) b.cyl(.09, .11, 2.6, '#7b4a22', s * 1.06, 1.3, -.2).ball(.15, '#c8202c', s * 1.06, 2.66, -.2);
     g.add(b.box(2.1, .85, .12, '#a86a2c', 0, 1.75, -.2).box(2.1, .1, .16, '#7b4a22', 0, 1.25, -.2).mesh());
-    signMat ||= bendable(new THREE.MeshLambertMaterial({ map: signTexture() }));
+    signMat ||= toon({ map: signTexture() });
     const p = new THREE.Mesh(new THREE.PlaneGeometry(2.04, .8), signMat); p.position.set(0, 1.76, -.13); g.add(p); return g;
   } },
   barrels: { y0: 0, y1: 2.7, len: 1.4, hw: 1.05, make() {
@@ -174,13 +240,13 @@ const OBST = {
     const b = new Builder().box(2.1, .25, 11.9, '#a5602b', 0, .62, -6).box(2.12, 1.2, 11.8, '#eab93c', 0, 1.35, -6).box(1.96, .3, 11.9, '#ffd766', 0, 2.05, -6);
     for (const z of [-.12, -4, -8, -11.88]) b.box(2.22, .14, .16, '#7b4a22', 0, 1.25, z).box(.13, 1.5, .16, '#7b4a22', -1.07, 1.3, z).box(.13, 1.5, .16, '#7b4a22', 1.07, 1.3, z);
     for (const z of [-1.6, -6, -10.4]) for (const s of [-1, 1]) b.cyl(.52, .52, .14, '#6b3c18', s * 1.0, .52, z, { rz: Math.PI / 2, seg: 16 }).cyl(.36, .36, .16, '#d98d43', s * 1.01, .52, z, { rz: Math.PI / 2, seg: 16 });
-    for (let i = 0; i < 16; i++) b.box(.5, .05, .06, '#c9921f', ((i * 37) % 17) / 10 - .85, 1 + ((i * 13) % 9) / 10, .01, { rz: i });
-    return b.mesh();
+    for (let i = 0; i < 16; i++) b.box(.5, .05, .06, '#c9921f', ((i * 37) % 17) / 10 - .85, 1 + ((i * 13) % 9) / 10, .01, { rz: i, ink: 0 });
+    const m = b.mesh(); m.receiveShadow = true; return m;
   } },
   ramp: { y0: 0, y1: 2.2, len: 4.5, hw: 1.08, ramp: true, make() {
     const a = Math.atan2(2.2, 4.5), b = new Builder().box(2, .14, 5, '#c98242', 0, 1.06, -2.25, { rx: a });
-    for (let i = 1; i < 8; i++) b.box(2, .08, .12, '#8f5526', 0, i * .275 + .1, -i * .5625, { rx: a });
-    return b.box(.14, 1.9, .14, '#7b4a22', -.9, .95, -4.1).box(.14, 1.9, .14, '#7b4a22', .9, .95, -4.1).box(.14, .9, .14, '#7b4a22', -.9, .45, -2.2).box(.14, .9, .14, '#7b4a22', .9, .45, -2.2).mesh();
+    for (let i = 1; i < 8; i++) b.box(2, .08, .12, '#8f5526', 0, i * .275 + .1, -i * .5625, { rx: a, ink: .35 });
+    const m = b.box(.14, 1.9, .14, '#7b4a22', -.9, .95, -4.1).box(.14, 1.9, .14, '#7b4a22', .9, .95, -4.1).box(.14, .9, .14, '#7b4a22', -.9, .45, -2.2).box(.14, .9, .14, '#7b4a22', .9, .45, -2.2).mesh(); m.receiveShadow = true; return m;
   } },
   icecream: { y0: 0, y1: 2.7, len: 2.4, hw: 1.02, mover: true, make() {
     const b = new Builder().box(1.8, 1.05, 2.2, '#ff7fa5', 0, .85, -1.2).box(1.84, .2, 2.24, '#fff', 0, 1.35, -1.2).ball(.17, '#fff3a0', -.6, .8, -.08).ball(.17, '#fff3a0', .6, .8, -.08);
@@ -192,10 +258,10 @@ const OBST = {
 };
 
 // ---------- Recogibles ----------
-const cornGeometry = () => {
+const cornModel = () => {
   const b = new Builder().ball(.2, '#ffcf1f', 0, .08, 0, { sy: 1.75, seg: 12 });
   for (let i = 0; i < 4; i++) for (let j = 0; j < 6; j++) b.ball(.055, '#fff08a', Math.cos(j * 1.047 + i * .5) * .18, -.08 + i * .11, Math.sin(j * 1.047 + i * .5) * .18, { seg: 6 });
-  return b.ball(.15, '#4c9a34', -.15, -.16, 0, { sy: 1.6, sx: .6, rz: .5 }).ball(.15, '#5fb342', .15, -.16, 0, { sy: 1.6, sx: .6, rz: -.5 }).geometry();
+  return b.ball(.15, '#4c9a34', -.15, -.16, 0, { sy: 1.6, sx: .6, rz: .5 }).ball(.15, '#5fb342', .15, -.16, 0, { sy: 1.6, sx: .6, rz: -.5 });
 };
 function makePower(kind) {
   const g = new THREE.Group(), b = new Builder();

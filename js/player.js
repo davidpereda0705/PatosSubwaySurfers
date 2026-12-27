@@ -5,14 +5,14 @@ const GRAV = 40, JUMP = 13, SUPER = 18, FLY_Y = 6.1;
 class Player {
   constructor(scene) {
     this.group = new THREE.Group(); scene.add(this.group);
-    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.2, 24, 18), new THREE.MeshPhongMaterial({ color: 0x9fe4ff, transparent: true, opacity: .3, shininess: 140, depthWrite: false }));
+    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1.2, 24, 18), bubbleMaterial('#7fdcff'));
     this.bubble.position.y = 1; this.group.add(this.bubble);
     this.chef = makeChef(); scene.add(this.chef);
     this.setDuck(Save.data.duck); this.reset();
   }
   setDuck(id) { if (this.duck) this.group.remove(this.duck); this.duck = makeDuck(id); this.group.add(this.duck); this.duckId = id; }
   reset() {
-    Object.assign(this, { lane: 0, prev: 0, x: 0, y: 0, vy: 0, air: false, slide: 0, buffer: 0, want: false, inv: 0, stumble: 0, rebound: 0, chase: 2.2, power: {}, dead: 0, onCart: false, phase: 0, chefZ: 3.4 });
+    Object.assign(this, { lane: 0, prev: 0, x: 0, y: 0, vy: 0, air: false, slide: 0, buffer: 0, want: false, inv: 0, stumble: 0, rebound: 0, chase: 2.2, power: {}, dead: 0, onCart: false, phase: 0, chefZ: 3.4, squash: 0, wasAir: false });
   }
   has(k) { return this.power[k] > 0; }
 
@@ -105,7 +105,10 @@ class Player {
     to(d.rotation, 'y', -lean * .35); to(d.rotation, 'z', -lean * .13);
     const sl = this.slide > 0;
     to(d.rotation, 'x', fly ? -.55 : sl ? -.2 : this.air ? this.vy * .022 : -.12);
-    to(d.scale, 'y', sl ? .48 : 1); to(d.scale, 'x', sl ? 1.18 : 1);
+    // estirar en el aire y aplastar al caer
+    if (this.wasAir && !this.air) this.squash = 1; this.wasAir = this.air; this.squash = Math.max(0, this.squash - dt * 6);
+    const st = this.air && !fly ? Math.min(.22, Math.abs(this.vy) * .017) : -this.squash * .3;
+    to(d.scale, 'y', sl ? .48 : 1 + st); to(d.scale, 'x', sl ? 1.18 : 1 - st * .6); to(d.scale, 'z', sl ? 1 : 1 - st * .4);
     d.rig.rotation.z = this.air || sl ? 0 : Math.sin(p) * .15; d.rig.position.y = this.air || sl ? 0 : Math.abs(Math.cos(p)) * .1;
     d.head.rotation.set(sl ? .1 : fly ? .4 : 0, 0, -d.rig.rotation.z * .8);
     const flap = fly ? .7 + Math.sin(time * 17) * .75 : this.air ? .8 + Math.sin(time * 32) * .6 : .12 + Math.abs(Math.sin(p)) * .15;
