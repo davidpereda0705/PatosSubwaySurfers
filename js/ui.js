@@ -43,7 +43,7 @@ const UI = {
   },
   hud(run, player) {
     $('score').textContent = num(run.score); $('runCorn').textContent = num(run.corn);
-    $('mult').textContent = 'x' + Save.data.level * (player.has('double') ? 2 : 1);
+    $('mult').textContent = 'x' + Save.data.level;
     const on = Object.keys(POWERS).filter(k => player.has(k)), key = on.join();
     if (key !== this.pkey) { this.pkey = key; $('powers').innerHTML = on.map(k => `<div class="pw" style="--c:${POWERS[k].color}">${powerIcon(k)}<div class="bar"><i id="pw-${k}"></i></div></div>`).join(''); }
     for (const k of on) $('pw-' + k).style.width = Math.min(100, player.power[k] / Save.duration(k) * 100) + '%';

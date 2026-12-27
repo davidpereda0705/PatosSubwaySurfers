@@ -171,8 +171,6 @@ function makeDuck(id) {
     if (id === 'pirata' && s === 1) l.cyl(.08, .06, .45, '#7b4a22', 0, -.22, 0);
     else l.cyl(.06, .06, .4, L.beak, 0, -.2, 0).ball(.2, L.beak, 0, -.4, -.13, { sx: .85, sy: .28, sz: 1.2 });
     g.add(l.mesh());
-    const boot = new Builder().cyl(.15, .16, .36, '#2f9a3a', 0, -.2, 0).ball(.2, '#2f9a3a', 0, -.35, -.13, { sy: .55, sz: 1.25 }).mesh();
-    boot.visible = false; g.add(boot); g.boot = boot;
     return g;
   });
   return Object.assign(root, { rig, head, wings, legs });
@@ -263,13 +261,19 @@ const cornModel = () => {
   for (let i = 0; i < 4; i++) for (let j = 0; j < 6; j++) b.ball(.055, '#fff08a', Math.cos(j * 1.047 + i * .5) * .18, -.08 + i * .11, Math.sin(j * 1.047 + i * .5) * .18, { seg: 6 });
   return b.ball(.15, '#4c9a34', -.15, -.16, 0, { sy: 1.6, sx: .6, rz: .5 }).ball(.15, '#5fb342', .15, -.16, 0, { sy: 1.6, sx: .6, rz: -.5 });
 };
+const popcornModel = () => new Builder().ball(.17, '#ffffff', 0, .14, 0).ball(.15, '#fff6d6', -.15, 0, .03).ball(.15, '#ffffff', .15, .01, -.03).ball(.14, '#fff0b8', .02, -.1, .1).ball(.13, '#ffffff', 0, 0, -.14);
+// Flotador a rayas tumbado (eje vertical)
+function floatRing(b, r, t, y, rx = Math.PI / 2) {
+  for (let i = 0; i < 8; i++) b.torus(r, t, i % 2 ? '#ffffff' : '#e0303c', 0, y, 0, { rx, rz: i * Math.PI / 4, arc: Math.PI / 4 });
+  return b;
+}
 function makePower(kind) {
   const g = new THREE.Group(), b = new Builder();
-  if (kind === 'magnet') b.torus(.36, .14, '#e0303c', 0, -.05, 0, { rz: Math.PI, arc: Math.PI }).cyl(.14, .14, .3, '#e0303c', -.36, .1, 0).cyl(.14, .14, .3, '#e0303c', .36, .1, 0).cyl(.145, .145, .18, '#fff', -.36, .32, 0).cyl(.145, .145, .18, '#fff', .36, .32, 0);
-  if (kind === 'boots') for (const s of [-1, 1]) b.cyl(.17, .17, .55, '#2f9a3a', s * .22, .1, 0).ball(.2, '#2f9a3a', s * .22, -.2, -.14, { sy: .7, sz: 1.4 }).cyl(.19, .19, .1, '#fff', s * .22, .36, 0);
-  if (kind === 'bubble') b.ball(.42, '#6fd0f5', 0, 0, 0).ball(.12, '#fff', -.17, .19, -.3);
-  if (kind === 'wings') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) b.ball(.28, i % 2 ? '#fff2b8' : '#ffb21f', s * (.24 + i * .12), .2 - i * .19, 0, { sx: 1.5 - i * .3, sy: .42, sz: .4, rz: s * .5 });
-  if (kind === 'double') b.box(.12, .62, .14, '#7a3cc9', -.25, 0, 0, { rz: .7 }).box(.12, .62, .14, '#7a3cc9', -.25, 0, 0, { rz: -.7 }).box(.36, .11, .14, '#7a3cc9', .25, .28, 0).box(.11, .25, .14, '#7a3cc9', .38, .15, 0).box(.36, .11, .14, '#7a3cc9', .25, 0, 0).box(.11, .25, .14, '#7a3cc9', .12, -.14, 0).box(.36, .11, .14, '#7a3cc9', .25, -.28, 0);
+  if (kind === 'family') b.ball(.34, '#ffc91f', 0, -.14, .08, { sz: 1.2 }).ball(.25, '#ffc91f', 0, .26, -.12).ball(.13, '#ff7a1a', 0, .2, -.4, { sy: .45, sz: 1.2 }).ball(.07, '#1a1a22', -.12, .33, -.31, { ink: 0 }).ball(.07, '#1a1a22', .12, .33, -.31, { ink: 0 });
+  if (kind === 'flap') b.ball(.3, '#ffffff', .05, .1, 0, { sx: .55, sy: 1.5, sz: .3, rz: -.5 }).ball(.17, '#8fe07a', .19, .34, 0, { sx: .6, sy: 1.1, sz: .4, rz: -.5 }).cyl(.03, .03, .95, '#237a2b', -.06, -.08, 0, { rz: -.5 });
+  if (kind === 'ring') floatRing(b, .33, .13, 0, 0);
+  if (kind === 'swim') b.ball(.33, '#2aa7e8', 0, -.12, 0).cone(.27, .5, '#2aa7e8', 0, .27, 0).ball(.09, '#ffffff', -.14, -.04, -.27, { ink: 0 });
+  if (kind === 'popcorn') { b.cyl(.32, .23, .5, '#e0303c', 0, -.15, 0, { seg: 12 }); for (let i = 0; i < 6; i++) b.box(.09, .48, .03, '#ffffff', Math.sin(i * 1.047) * .285, -.15, Math.cos(i * 1.047) * .285, { ry: i * 1.047, rx: .18 * Math.cos(i * 1.047), ink: 0 }); for (let i = 0; i < 5; i++) b.ball(.15, i % 2 ? '#fff3c0' : '#ffffff', Math.cos(i * 1.257) * .17, .2, Math.sin(i * 1.257) * .17); b.ball(.16, '#ffffff', 0, .34, 0); }
   g.add(b.mesh());
   g.add(new Builder().torus(.66, .055, POWERS[kind].color, 0, 0, 0).mesh(MAT.glow, false));
   return g;

@@ -52,6 +52,9 @@ const Sound = {
       case 'quack': this.quack(t); break;
       case 'power': [0, 4, 7, 12].forEach((n, i) => this.tone('square', 440 * 2 ** (n / 12), 440 * 2 ** (n / 12), .13, .14, t + i * .07)); break;
       case 'pop': this.tone('sine', 900, 180, .16, .5); this.noise(3000, .12, .3); break;
+      case 'flap': this.noise(700, .12, .5); this.tone('sine', 380, 760, .12, .22); break;
+      case 'boing': this.tone('sine', 150, 560, .28, .5); this.tone('sine', 900, 180, .16, .3); break;
+      case 'splash': this.noise(700, .5, .7, t, this.sfx, 'lowpass'); this.noise(2600, .25, .25); break;
       case 'bump': this.tone('square', 150, 70, .15, .3); this.quack(t + .05, 1.25); break;
       case 'crash': this.noise(300, .4, 1, t, this.sfx, 'lowpass'); this.tone('triangle', 1250, 1180, .6, .3); this.quack(t + .12, .8); this.quack(t + .36, .62); break;
       case 'click': this.tone('sine', 520, 700, .06, .25); break;

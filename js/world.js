@@ -1,5 +1,6 @@
 // Muelle, estanque, decorado, ambientes y generación de la pista.
 'use strict';
+const WATER_Y = -.85, POND = [5.4, 7.2]; // superficie del estanque y calles para nadar a cada lado del muelle
 const LANE = 2.4, CHUNK = 40, CHUNKS = 5, BIOME_LEN = 500;
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const pick = a => a[Math.random() * a.length | 0];
@@ -38,6 +39,7 @@ class World {
 
     this.chunks = Array.from({ length: CHUNKS }, (_, i) => { const g = this.buildChunk(i); this.track.add(g); return g; });
     this.cornMesh = cornModel().instanced(MAT.corn, 260); this.cornMesh.castShadow = true; scene.add(this.cornMesh);
+    this.popMesh = popcornModel().instanced(MAT.puff, 260); this.popMesh.castShadow = true; scene.add(this.popMesh);
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.up = new THREE.Vector3(0, 1, 0);
     this.reset();
   }
@@ -92,7 +94,7 @@ class World {
     const t = this.waterTex = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(20, 24); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
     this.waterMat = toon({ map: t });
     const w = new THREE.Mesh(new THREE.PlaneGeometry(200, 240, 1, 60), this.waterMat);
-    w.rotation.x = -Math.PI / 2; w.position.y = -.85; w.receiveShadow = true; w.frustumCulled = false; this.scene.add(w);
+    w.rotation.x = -Math.PI / 2; w.position.y = WATER_Y; w.receiveShadow = true; w.frustumCulled = false; this.scene.add(w);
   }
 
   buildBits() { // pelusas, hojas, luciérnagas o nieve
@@ -128,11 +130,11 @@ class World {
         if (Math.random() < .45) for (let p = 0; p < 6; p++) solid.ball(.13, p % 2 ? '#ff9ac0' : '#ffc4da', x + Math.cos(p * 1.05) * .13, -.66, z + Math.sin(p * 1.05) * .13, { sy: 1.5, seg: 8 });
       }
       for (let i = 0; i < 5; i++) { // juncos
-        const x = s * rnd(8.6, 10), z = -rnd(1, CHUNK - 1);
+        const x = s * rnd(9.2, 10.2), z = -rnd(1, CHUNK - 1);
         for (let j = 0; j < 4; j++) { const h = rnd(1.1, 2), dx = rnd(-.35, .35), dz = rnd(-.35, .35); leaf.cyl(.03, .05, h, '#c8e0a0', x + dx, h / 2 - .85, z + dz, { rz: dx * .3, seg: 5 }); solid.cyl(.085, .085, .4, '#6e3f1c', x + dx, h - .85, z + dz, { seg: 7 }); }
       }
       if (Math.random() < .7) { // familia de patos nadando
-        const x = s * rnd(6.2, 7.8), z = -rnd(6, CHUNK - 6);
+        const x = s * rnd(8.5, 8.9), z = -rnd(6, CHUNK - 6);
         for (let i = 0; i < 4; i++) { const r = i ? .2 : .36, zz = z + i * .75 + (i ? .3 : 0), c = i ? '#ffd23f' : '#f4f1e6';
           solid.ball(r, c, x, -.75 + r * .4, zz, { sz: 1.4, seg: 10 }).ball(r * .62, c, x, -.75 + r * 1.4, zz - r * .8, { seg: 10 }).ball(r * .3, '#ff7a1a', x, -.75 + r * 1.3, zz - r * 1.5, { sy: .5, seg: 8 }); }
       }
@@ -170,6 +172,7 @@ class World {
   reset() {
     for (const o of this.obs) this.release(o); for (const o of this.items) this.release(o);
     this.obs = []; this.items = []; this.corn = [];
+    this.pop = false;
     this.dist = 0; this.chunks.forEach((c, i) => { c.d = -80 + i * CHUNK; c.position.z = -c.d; });
     this.nextRow = 42; this.safe = 0; this.busy = [0, 0, 0]; this.hot = [0, 0, 0]; this.powerAt = 130; this.rows = 0;
     this.biome = -1; this.applyBiome(0);
@@ -233,7 +236,15 @@ class World {
       this.nextRow += gap; this.rows++;
     }
   }
-  skyCorn(from, to) { let l = 0; for (let d = from; d < to; d += 2.2) { if (Math.random() < .12) l = Math.max(-1, Math.min(1, l + pick([-1, 1]))); this.addCorn(l, d, 6.9); } }
+  // líneas rectas de maíz flotando junto al muelle, alternando entre las dos calles
+  pondCorn(side, from, to) {
+    let row = 0;
+    for (let d = from, i = 1; d < to; d += 2, i++) {
+      if (this.corn.length < 255) this.corn.push({ x: side * POND[row], y: WATER_Y + .5, d });
+      if (i % 10 === 0) { row = 1 - row; d += 5; }
+    }
+  }
+  clear(lane, from, to) { return !this.obs.some(o => o.lane === lane && o.d < to && o.d + o.spec.len > from); }
   clearAhead(n) { this.obs = this.obs.filter(o => { if (o.d + o.spec.len > this.dist - 5 && o.d < this.dist + n) { this.release(o); return false; } return true; }); }
 
   applyBiome(dist) {
@@ -262,8 +273,9 @@ class World {
     this.items = this.items.filter(o => { o.mesh.rotation.y = time * 2.4; o.mesh.position.y = o.y + Math.sin(time * 4) * .12; if (o.d > this.dist - 8) return true; this.release(o); return false; });
     this.corn = this.corn.filter(c => c.d > this.dist - 8);
     this.q.setFromAxisAngle(this.up, time * 3);
-    let n = 0; for (const c of this.corn) this.cornMesh.setMatrixAt(n++, this.m4.compose(this.v.set(c.x, c.y, this.dist - c.d), this.q, this.one));
-    this.cornMesh.count = this.cornMesh.line.count = n; this.cornMesh.instanceMatrix.needsUpdate = true;
+    const mesh = this.pop ? this.popMesh : this.cornMesh, other = this.pop ? this.cornMesh : this.popMesh; other.count = other.line.count = 0;
+    let n = 0; for (const c of this.corn) mesh.setMatrixAt(n++, this.m4.compose(this.v.set(c.x, c.y, this.dist - c.d), this.q, this.one));
+    mesh.count = mesh.line.count = n; mesh.instanceMatrix.needsUpdate = true;
     const p = this.bitPos;
     for (let i = 0; i < p.length; i += 3) {
       p[i] += Math.sin(time + i) * dt * .8; p[i + 1] += this.fall * dt; p[i + 2] += ds * .8;
