@@ -1,0 +1,210 @@
+// Modelos 3D construidos por código. Cada modelo se funde en una sola malla con color por vértice.
+'use strict';
+const bend = { uBend: { value: new THREE.Vector2(0, -.0011) } }; // curvatura del mundo (x, y)
+
+function bendable(mat) {
+  mat.onBeforeCompile = s => {
+    s.uniforms.uBend = bend.uBend;
+    s.vertexShader = 'uniform vec2 uBend;\n' + s.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\n mvPosition.xy += uBend * mvPosition.z * mvPosition.z;\n gl_Position = projectionMatrix * mvPosition;');
+  };
+  return mat;
+}
+const lambert = o => bendable(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }));
+const MAT = {
+  solid: lambert(), grass: lambert(), leaf: lambert(), wood: lambert(),
+  corn: lambert({ emissive: 0x6b4300 }),
+  glow: bendable(new THREE.MeshBasicMaterial({ vertexColors: true })),
+};
+
+class Builder {
+  constructor() { this.parts = []; }
+  add(geo, color, x = 0, y = 0, z = 0, o = {}) {
+    if (geo.index) geo = geo.toNonIndexed();
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0)),
+      new THREE.Vector3(o.sx || 1, o.sy || 1, o.sz || 1));
+    geo.applyMatrix4(m);
+    this.parts.push([geo, new THREE.Color(color)]);
+    return this;
+  }
+  box(w, h, d, c, x, y, z, o) { return this.add(new THREE.BoxGeometry(w, h, d, 1, 1, Math.max(1, Math.ceil(d / 3))), c, x, y, z, o); }
+  ball(r, c, x, y, z, o) { return this.add(new THREE.SphereGeometry(r, o?.seg || 16, (o?.seg || 16) * .75 | 0), c, x, y, z, o); }
+  cyl(r0, r1, h, c, x, y, z, o) { return this.add(new THREE.CylinderGeometry(r0, r1, h, o?.seg || 14), c, x, y, z, o); }
+  cone(r, h, c, x, y, z, o) { return this.add(new THREE.ConeGeometry(r, h, o?.seg || 14), c, x, y, z, o); }
+  torus(r, t, c, x, y, z, o) { return this.add(new THREE.TorusGeometry(r, t, 8, 18, o?.arc || Math.PI * 2), c, x, y, z, o); }
+  geometry() {
+    const n = this.parts.reduce((s, [g]) => s + g.attributes.position.count, 0);
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    let i = 0;
+    for (const [g, c] of this.parts) {
+      pos.set(g.attributes.position.array, i * 3); nor.set(g.attributes.normal.array, i * 3);
+      for (let k = 0; k < g.attributes.position.count; k++, i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      g.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return out;
+  }
+  mesh(mat = MAT.solid, shadow = true) {
+    const m = new THREE.Mesh(this.geometry(), mat);
+    m.castShadow = shadow; m.receiveShadow = true;
+    return m;
+  }
+}
+
+// ---------- Pato ----------
+const DUCK_LOOK = {
+  patito: { body: '#ffc91f', head: '#ffc91f', wing: '#f2a90c', belly: '#ffdb62', beak: '#ff7a1a' },
+  real: { body: '#a9a39a', head: '#0f7a4d', wing: '#6d6259', belly: '#7a452a', beak: '#f2c224', ring: true },
+  pirata: { body: '#f4f1e6', head: '#f4f1e6', wing: '#d9d2bf', belly: '#c8202c', beak: '#ff8a1a' },
+  ninja: { body: '#2c2f3d', head: '#2c2f3d', wing: '#1d1f2a', belly: '#3d4154', beak: '#ff9a2a' },
+  astro: { body: '#f2f5f8', head: '#ffc91f', wing: '#d2dae2', belly: '#ffffff', beak: '#ff7a1a' },
+  rey: { body: '#ffffff', head: '#ffffff', wing: '#e6e8f0', belly: '#ffffff', beak: '#ff7a1a' },
+};
+function makeDuck(id) {
+  const L = DUCK_LOOK[id], root = new THREE.Group(), rig = new THREE.Group();
+  root.add(rig);
+  // mira hacia -z
+  const b = new Builder().ball(.56, L.body, 0, .82, .05, { sx: .95, sy: .88, sz: 1.2, seg: 40 })
+    .ball(.42, L.belly, 0, .75, -.29, { sx: .95, sz: .9, seg: 40 })
+    .cone(.3, .55, L.body, 0, 1.08, .74, { rx: .95, sx: 1.2, sz: .7 });
+  if (L.ring) b.torus(.27, .055, '#ffffff', 0, 1.22, -.32, { rx: Math.PI / 2 });
+  if (id === 'pirata') b.torus(.5, .05, '#5b3418', 0, .82, 0, { rz: .7, sz: 1.1 });
+  if (id === 'ninja') b.torus(.52, .055, '#c8202c', 0, .72, .02, { rx: Math.PI / 2, sy: 1.18 }).box(.09, .09, 1.5, '#c9d0da', .1, 1.2, .5, { rx: .7, ry: .5 }).box(.13, .13, .36, '#7a1420', -.22, 1.62, -.04, { rx: .7, ry: .5 });
+  if (id === 'astro') b.box(.62, .62, .32, '#9aa7b5', 0, 1.02, .62).cyl(.12, .16, .5, '#e0463a', -.18, .95, .82).cyl(.12, .16, .5, '#e0463a', .18, .95, .82).box(.3, .2, .06, '#2a6fdb', 0, .92, -.65, { rx: -.2 });
+  if (id === 'rey') b.ball(.62, '#b3152c', 0, .84, .16, { sx: 1.02, sy: .9, sz: 1.2, seg: 20 }).torus(.4, .11, '#ffffff', 0, 1.08, -.2, { rx: 1.2 });
+  rig.add(b.mesh());
+
+  const head = new THREE.Group(); head.position.set(0, 1.2, -.34); rig.add(head);
+  const h = new Builder().ball(.42, L.head, 0, .28, -.04, { seg: 22 })
+    .ball(.24, L.beak, 0, .2, -.5, { sx: 1.05, sy: .36, sz: 1.15 }).ball(.2, '#d95f0c', 0, .11, -.44, { sx: .95, sy: .3, sz: 1 });
+  for (const s of [-1, 1]) {
+    if (id === 'pirata' && s === 1) h.ball(.135, '#1c1c22', s * .24, .38, -.33, { sz: .6 });
+    else h.ball(.125, '#ffffff', s * .22, .38, -.33).ball(.075, '#1a1a22', s * .235, .385, -.425).ball(.024, '#ffffff', s * .22 + .03, .42, -.49);
+  }
+  if (id === 'patito') h.cone(.05, .24, L.head, 0, .74, 0, { rx: .4 }).cone(.045, .2, L.head, .08, .71, .03, { rx: .5, rz: -.5 }).cone(.045, .2, L.head, -.08, .71, .03, { rx: .5, rz: .5 });
+  if (id === 'pirata') h.torus(.405, .03, '#1c1c22', 0, .36, -.04, { rx: Math.PI / 2, ry: .25 }).cyl(.28, .42, .26, '#1c1c22', 0, .69, -.02).box(1.05, .3, .1, '#1c1c22', 0, .67, -.32, { rx: -.15 }).ball(.09, '#fff', 0, .7, -.38, { sz: .5 }).box(.26, .04, .04, '#fff', 0, .59, -.38);
+  if (id === 'ninja') h.cyl(.43, .43, .13, '#c8202c', 0, .56, -.04).box(.1, .05, .5, '#c8202c', .1, .5, .56, { rx: .4, ry: .3 }).box(.1, .05, .42, '#a11722', -.06, .46, .54, { rx: .7, ry: -.2 });
+  if (id === 'rey') { h.cyl(.29, .27, .16, '#f5b915', 0, .7, 0); for (let i = 0; i < 6; i++) h.cone(.085, .22, '#f5b915', Math.cos(i * 1.047) * .24, .87, Math.sin(i * 1.047) * .24).ball(.04, '#e0304a', Math.cos(i * 1.047) * .24, .99, Math.sin(i * 1.047) * .24, { seg: 8 }); }
+  head.add(h.mesh());
+  if (id === 'astro') {
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(.66, 20, 14), bendable(new THREE.MeshPhongMaterial({ color: 0xbfe9ff, transparent: true, opacity: .28, shininess: 120, depthWrite: false })));
+    glass.position.set(0, .26, -.14); head.add(glass);
+  }
+  const wings = [-1, 1].map(s => {
+    const g = new THREE.Group(); g.position.set(s * .48, 1.02, -.08); rig.add(g);
+    g.add(new Builder().ball(.36, L.wing, s * .07, -.16, .18, { sx: .32, sy: .75, sz: 1.15 }).ball(.22, L.wing, s * .07, -.12, .5, { sx: .3, sy: .6, sz: 1 }).mesh());
+    return g;
+  });
+  const legs = [-1, 1].map(s => {
+    const g = new THREE.Group(); g.position.set(s * .23, .45, .05); root.add(g);
+    const l = new Builder();
+    if (id === 'pirata' && s === 1) l.cyl(.08, .06, .45, '#7b4a22', 0, -.22, 0);
+    else l.cyl(.06, .06, .4, L.beak, 0, -.2, 0).ball(.2, L.beak, 0, -.4, -.13, { sx: .85, sy: .28, sz: 1.2 });
+    g.add(l.mesh());
+    const boot = new Builder().cyl(.15, .16, .36, '#2f9a3a', 0, -.2, 0).ball(.2, '#2f9a3a', 0, -.35, -.13, { sy: .55, sz: 1.25 }).mesh();
+    boot.visible = false; g.add(boot); g.boot = boot;
+    return g;
+  });
+  return Object.assign(root, { rig, head, wings, legs });
+}
+
+// ---------- Cocinero ----------
+function makeChef() {
+  const root = new THREE.Group(), skin = '#f0b58c';
+  const b = new Builder().ball(.72, '#ffffff', 0, 1.5, 0, { sy: 1.1, sz: .9, seg: 20 }).box(1.1, .95, .1, '#f7e2d0', 0, 1.2, -.62, { rx: .12 })
+    .torus(.4, .1, '#d8232f', 0, 2.2, -.03, { rx: Math.PI / 2 });
+  for (const y of [1.55, 1.85]) for (const s of [-1, 1]) b.ball(.05, '#333', s * .16, y, -.66, { seg: 8 });
+  b.ball(.44, skin, 0, 2.58, -.05, { seg: 20 }).ball(.13, '#e58f69', 0, 2.55, -.5)
+    .ball(.17, '#3b2415', -.15, 2.42, -.44, { sx: 1.3, sy: .55, sz: .6, rz: .3 }).ball(.17, '#3b2415', .15, 2.42, -.44, { sx: 1.3, sy: .55, sz: .6, rz: -.3 })
+    .cyl(.4, .4, .32, '#fff', 0, 2.98, 0).ball(.4, '#fff', -.24, 3.3, 0, { seg: 12 }).ball(.4, '#fff', .24, 3.3, .05, { seg: 12 }).ball(.42, '#fff', 0, 3.42, -.05, { seg: 12 });
+  for (const s of [-1, 1]) b.ball(.07, '#222', s * .17, 2.68, -.42, { seg: 8 }).box(.24, .06, .07, '#3b2415', s * .18, 2.83, -.42, { rz: s * .35 });
+  root.add(b.mesh());
+  root.arms = [-1, 1].map(s => {
+    const g = new THREE.Group(); g.position.set(s * .66, 1.95, 0); root.add(g);
+    const a = new Builder().cyl(.17, .15, .8, '#fff', 0, -.35, 0).ball(.18, skin, 0, -.8, 0);
+    if (s === 1) a.cyl(.05, .05, .9, '#4a2d18', 0, -.8, -.5, { rx: Math.PI / 2 }).cyl(.52, .44, .14, '#3a3f47', 0, -.8, -1.35).cyl(.44, .44, .02, '#23272d', 0, -.72, -1.35);
+    g.add(a.mesh()); return g;
+  });
+  root.legs = [-1, 1].map(s => {
+    const g = new THREE.Group(); g.position.set(s * .3, .85, 0); root.add(g);
+    g.add(new Builder().cyl(.2, .17, .75, '#39506b', 0, -.4, 0).ball(.2, '#26231f', 0, -.75, -.1, { sy: .5, sz: 1.4 }).mesh()); return g;
+  });
+  return root;
+}
+
+// ---------- Obstáculos: el origen está en su cara delantera; el cuerpo va hacia -z ----------
+function signTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 200;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff6dc'; g.fillRect(0, 0, 512, 200); g.strokeStyle = '#c8202c'; g.lineWidth = 22; g.strokeRect(11, 11, 490, 178);
+  g.fillStyle = '#c8202c'; g.font = '900 78px "Arial Black",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('NO PATOS', 256, 106, 440);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+let signMat;
+// y0..y1 = altura que golpea, len = largo, hw = medio ancho
+const OBST = {
+  log: { y0: 0, y1: .85, len: .9, hw: 1.05, make() {
+    const b = new Builder().cyl(.42, .42, 2.2, '#8a5a30', 0, .43, -.45, { rz: Math.PI / 2, seg: 16 });
+    for (const s of [-1, 1]) b.cyl(.36, .36, .03, '#e8c48a', s * 1.11, .43, -.45, { rz: Math.PI / 2, seg: 16 }).cyl(.2, .2, .03, '#c0905a', s * 1.125, .43, -.45, { rz: Math.PI / 2 });
+    return b.cyl(.09, .12, .4, '#8a5a30', .5, .9, -.4, { rz: -.4 }).ball(.17, '#5aa53a', .62, 1.08, -.4, { sy: .5 }).ball(.3, '#6fb24a', -.5, .8, -.5, { sx: 1.5, sy: .25 }).mesh();
+  } },
+  crates: { y0: 0, y1: .85, len: .9, hw: 1.05, make() {
+    const b = new Builder();
+    for (const s of [-1, 1]) { b.box(.98, .55, .8, '#d99a4e', s * .53, .28, -.45).box(1.02, .1, .86, '#a86a2c', s * .53, .5, -.45).box(1.02, .1, .86, '#a86a2c', s * .53, .08, -.45);
+      for (let i = 0; i < 4; i++) b.ball(.19, i % 2 ? '#e2382f' : '#ff6a3a', s * .53 + (i % 2 ? .22 : -.2), .64, -.28 - (i >> 1) * .36, { seg: 10 }); }
+    return b.mesh();
+  } },
+  sign: { y0: 1.02, y1: 2.6, len: .4, hw: 1.1, make() {
+    const g = new THREE.Group(), b = new Builder();
+    for (const s of [-1, 1]) b.cyl(.09, .11, 2.6, '#7b4a22', s * 1.06, 1.3, -.2).ball(.15, '#c8202c', s * 1.06, 2.66, -.2);
+    g.add(b.box(2.1, .85, .12, '#a86a2c', 0, 1.75, -.2).box(2.1, .1, .16, '#7b4a22', 0, 1.25, -.2).mesh());
+    signMat ||= bendable(new THREE.MeshLambertMaterial({ map: signTexture() }));
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(2.04, .8), signMat); p.position.set(0, 1.76, -.13); g.add(p); return g;
+  } },
+  barrels: { y0: 0, y1: 2.7, len: 1.4, hw: 1.05, make() {
+    const b = new Builder();
+    const barrel = (x, y) => b.cyl(.5, .5, 1.3, '#b06a32', x, y, -.7, { rx: Math.PI / 2, seg: 16 }).cyl(.515, .515, .12, '#5d6670', x, y, -.25, { rx: Math.PI / 2, seg: 16 }).cyl(.515, .515, .12, '#5d6670', x, y, -1.15, { rx: Math.PI / 2, seg: 16 }).cyl(.4, .4, .02, '#e0a262', x, y, -.04, { rx: Math.PI / 2, seg: 16 }).cyl(.08, .08, .06, '#5a3015', x, y, -.02, { rx: Math.PI / 2 });
+    barrel(-.52, .5); barrel(.52, .5); barrel(0, 1.4); return b.ball(.4, '#ffd23f', 0, 2.1, -.6, { sy: .8 }).cone(.6, .5, '#e0463a', 0, 2.5, -.6).mesh();
+  } },
+  cart: { y0: 0, y1: 2.2, len: 12, hw: 1.08, solidTop: true, make() {
+    const b = new Builder().box(2.1, .25, 11.9, '#a5602b', 0, .62, -6).box(2.12, 1.2, 11.8, '#eab93c', 0, 1.35, -6).box(1.96, .3, 11.9, '#ffd766', 0, 2.05, -6);
+    for (const z of [-.12, -4, -8, -11.88]) b.box(2.22, .14, .16, '#7b4a22', 0, 1.25, z).box(.13, 1.5, .16, '#7b4a22', -1.07, 1.3, z).box(.13, 1.5, .16, '#7b4a22', 1.07, 1.3, z);
+    for (const z of [-1.6, -6, -10.4]) for (const s of [-1, 1]) b.cyl(.52, .52, .14, '#6b3c18', s * 1.0, .52, z, { rz: Math.PI / 2, seg: 16 }).cyl(.36, .36, .16, '#d98d43', s * 1.01, .52, z, { rz: Math.PI / 2, seg: 16 });
+    for (let i = 0; i < 16; i++) b.box(.5, .05, .06, '#c9921f', ((i * 37) % 17) / 10 - .85, 1 + ((i * 13) % 9) / 10, .01, { rz: i });
+    return b.mesh();
+  } },
+  ramp: { y0: 0, y1: 2.2, len: 4.5, hw: 1.08, ramp: true, make() {
+    const a = Math.atan2(2.2, 4.5), b = new Builder().box(2, .14, 5, '#c98242', 0, 1.06, -2.25, { rx: a });
+    for (let i = 1; i < 8; i++) b.box(2, .08, .12, '#8f5526', 0, i * .275 + .1, -i * .5625, { rx: a });
+    return b.box(.14, 1.9, .14, '#7b4a22', -.9, .95, -4.1).box(.14, 1.9, .14, '#7b4a22', .9, .95, -4.1).box(.14, .9, .14, '#7b4a22', -.9, .45, -2.2).box(.14, .9, .14, '#7b4a22', .9, .45, -2.2).mesh();
+  } },
+  icecream: { y0: 0, y1: 2.7, len: 2.4, hw: 1.02, mover: true, make() {
+    const b = new Builder().box(1.8, 1.05, 2.2, '#ff7fa5', 0, .85, -1.2).box(1.84, .2, 2.24, '#fff', 0, 1.35, -1.2).ball(.17, '#fff3a0', -.6, .8, -.08).ball(.17, '#fff3a0', .6, .8, -.08);
+    for (let i = 0; i < 6; i++) b.box(.34, .12, 2.4, i % 2 ? '#fff' : '#e0304a', -.85 + i * .34, 2.5, -1.2);
+    for (const x of [-.9, .9]) for (const z of [-.2, -2.2]) b.cyl(.05, .05, 1.2, '#fff', x, 1.95, z).cyl(.32, .32, .14, '#333842', x, .32, z < -1 ? -1.9 : -.5, { rz: Math.PI / 2 });
+    b.cone(.27, .6, '#d9964a', 0, .82, .02, { rx: Math.PI, sz: .4 }).ball(.27, '#fff6e0', 0, 1.15, .02, { sz: .5 });
+    return b.mesh();
+  } },
+};
+
+// ---------- Recogibles ----------
+const cornGeometry = () => {
+  const b = new Builder().ball(.2, '#ffcf1f', 0, .08, 0, { sy: 1.75, seg: 12 });
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 6; j++) b.ball(.055, '#fff08a', Math.cos(j * 1.047 + i * .5) * .18, -.08 + i * .11, Math.sin(j * 1.047 + i * .5) * .18, { seg: 6 });
+  return b.ball(.15, '#4c9a34', -.15, -.16, 0, { sy: 1.6, sx: .6, rz: .5 }).ball(.15, '#5fb342', .15, -.16, 0, { sy: 1.6, sx: .6, rz: -.5 }).geometry();
+};
+function makePower(kind) {
+  const g = new THREE.Group(), b = new Builder();
+  if (kind === 'magnet') b.torus(.36, .14, '#e0303c', 0, -.05, 0, { rz: Math.PI, arc: Math.PI }).cyl(.14, .14, .3, '#e0303c', -.36, .1, 0).cyl(.14, .14, .3, '#e0303c', .36, .1, 0).cyl(.145, .145, .18, '#fff', -.36, .32, 0).cyl(.145, .145, .18, '#fff', .36, .32, 0);
+  if (kind === 'boots') for (const s of [-1, 1]) b.cyl(.17, .17, .55, '#2f9a3a', s * .22, .1, 0).ball(.2, '#2f9a3a', s * .22, -.2, -.14, { sy: .7, sz: 1.4 }).cyl(.19, .19, .1, '#fff', s * .22, .36, 0);
+  if (kind === 'bubble') b.ball(.42, '#6fd0f5', 0, 0, 0).ball(.12, '#fff', -.17, .19, -.3);
+  if (kind === 'wings') for (const s of [-1, 1]) for (let i = 0; i < 3; i++) b.ball(.28, i % 2 ? '#fff2b8' : '#ffb21f', s * (.24 + i * .12), .2 - i * .19, 0, { sx: 1.5 - i * .3, sy: .42, sz: .4, rz: s * .5 });
+  if (kind === 'double') b.box(.12, .62, .14, '#7a3cc9', -.25, 0, 0, { rz: .7 }).box(.12, .62, .14, '#7a3cc9', -.25, 0, 0, { rz: -.7 }).box(.36, .11, .14, '#7a3cc9', .25, .28, 0).box(.11, .25, .14, '#7a3cc9', .38, .15, 0).box(.36, .11, .14, '#7a3cc9', .25, 0, 0).box(.11, .25, .14, '#7a3cc9', .12, -.14, 0).box(.36, .11, .14, '#7a3cc9', .25, -.28, 0);
+  g.add(b.mesh());
+  g.add(new Builder().torus(.66, .055, POWERS[kind].color, 0, 0, 0).mesh(MAT.glow, false));
+  return g;
+}

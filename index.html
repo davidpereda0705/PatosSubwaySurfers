@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pato a la fuga</title>
+<meta name="claude:search" content="Juego web 3D de carrera infinita con patos, al estilo Subway Surfers o Temple Run. Controlas a un pato que huye de un cocinero por un muelle de madera: cambias de carril, saltas, te deslizas, recoges maíz y usas potenciadores. Tiene menú, tienda de patos, mejoras, misiones y ajustes. Endless runner, duck game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b6e78">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='14' cy='16' r='12' fill='%23ffc928'/%3E%3Cellipse cx='25' cy='19' rx='7' ry='4' fill='%23ff7a1a'/%3E%3Ccircle cx='17' cy='12' r='2.4' fill='%23222'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Titan+One&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-screen="menu">
+<canvas id="view" aria-label="Escena del juego"></canvas>
+
+<div id="hud" class="screen">
+  <button id="btnPause" class="round" aria-label="Pausa"><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+  <div class="scorebox"><b id="score">0</b><span id="mult">x1</span></div>
+  <div class="corn"><i class="maiz"></i><b id="runCorn">0</b></div>
+  <div id="powers"></div>
+</div>
+<div id="toast" role="status"></div>
+<div id="count" aria-hidden="true"></div>
+
+<main id="menu" class="screen">
+  <header>
+    <div class="corn"><i class="maiz"></i><b data-bank>0</b></div>
+    <div class="record">Récord <b id="best">0</b></div>
+  </header>
+  <h1>Pato a<br>la fuga</h1>
+  <div class="bottom">
+    <button id="btnPlay" class="big" disabled>Cargando…</button>
+    <nav>
+      <button data-open="shop">Patos</button>
+      <button data-open="upgrades">Mejoras</button>
+      <button data-open="missions">Misiones</button>
+      <button data-open="settings">Ajustes</button>
+      <button data-open="help">Cómo jugar</button>
+    </nav>
+  </div>
+</main>
+
+<section id="panel" class="screen" aria-live="polite">
+  <div class="sheet">
+    <header><h2 id="panelTitle"></h2><div class="corn"><i class="maiz"></i><b data-bank>0</b></div>
+    <button id="btnClose" class="round" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></button></header>
+    <div id="panelBody"></div>
+  </div>
+</section>
+
+<section id="pause" class="screen modal"><div class="card">
+  <h2>Pausa</h2>
+  <div id="pauseMissions"></div>
+  <button id="btnResume" class="big">Seguir</button>
+  <button id="btnRestart">Empezar de nuevo</button>
+  <button id="btnQuit">Salir al menú</button>
+</div></section>
+
+<section id="over" class="screen modal"><div class="card">
+  <h2 id="overTitle">¡Al horno!</h2>
+  <p id="newRecord">¡Nuevo récord!</p>
+  <div class="final" id="finalScore">0</div>
+  <dl><div><dt>Distancia</dt><dd id="finalDist"></dd></div><div><dt>Maíz</dt><dd id="finalCorn"></dd></div><div><dt>Récord</dt><dd id="finalBest"></dd></div></dl>
+  <button id="btnRevive"></button>
+  <button id="btnAgain" class="big">Otra vez</button>
+  <button id="btnMenu">Menú</button>
+</div></section>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/save.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/models.js"></script>
+<script src="js/world.js"></script>
+<script src="js/player.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
