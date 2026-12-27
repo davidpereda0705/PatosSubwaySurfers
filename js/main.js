@@ -24,13 +24,12 @@ const Game = {
     const c = document.createElement('canvas'), r = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true });
     r.setSize(224, 224, false);
     const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, .1, 20); cam.position.set(-1.7, 1.7, -3.9); cam.lookAt(0, 1, 0);
-    const l = new THREE.DirectionalLight('#fff', 2.4); l.position.set(-3, 5, -4); s.add(l, new THREE.HemisphereLight('#fff', '#c9b48c', 1.9));
+    const l = new THREE.DirectionalLight('#fff', 1.35); l.position.set(-3, 5, -4); s.add(l, new THREE.AmbientLight('#f0ecff', 1.85));
     for (const d of DUCKS) { const m = makeDuck(d.id); s.add(m); r.render(s, cam); this.thumbs[d.id] = c.toDataURL(); s.remove(m); }
     r.dispose(); r.forceContextLoss();
   },
   buildFx() {
-    this.fx = new THREE.InstancedMesh(new THREE.SphereGeometry(.12, 6, 5), bendable(new THREE.MeshLambertMaterial()), 90);
-    this.fx.frustumCulled = false; this.scene.add(this.fx); this.parts = Array.from({ length: 90 }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() })); this.fxi = 0;
+    this.fx = new Builder().ball(.15, '#ffffff', 0, 0, 0, { seg: 10 }).instanced(MAT.puff, 90); this.scene.add(this.fx); this.parts = Array.from({ length: 90 }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() })); this.fxi = 0;
     this.parts.forEach((_, i) => this.fx.setColorAt(i, new THREE.Color('#fff')));
   },
   burst(n, color, x, y, z, pow = 4) {
@@ -71,13 +70,13 @@ const Game = {
     if (this.mode !== 'dead' || Save.data.corn < this.run.cost) return;
     Save.data.corn -= this.run.cost; this.run.revives++; Save.store(); document.activeElement?.blur();
     const p = this.player; this.world.clearAhead(35); p.duck.rotation.set(0, 0, 0); p.duck.position.set(0, 0, 0);
-    Object.assign(p, { x: p.lane * LANE, y: 0, vy: 0, air: false, slide: 0, inv: 2, stumble: 0, chase: 1, dead: 0, power: {} });
+    Object.assign(p, { x: p.lane * LANE, y: 0, vy: 0, air: false, slide: 0, inv: 2, dive: 0, pond: 0, stumble: 0, chase: 1, dead: 0, power: {} });
     this.mode = 'play'; this.countdown = 2.4; Sound.playing = true; UI.show('play');
   },
   collect(kind) {
     const p = this.player, w = this.world, dur = Save.duration(kind);
     p.power[kind] = dur; Sound.play('power'); UI.toast(POWERS[kind].name); Save.progress('power', 1); this.burst(14, POWERS[kind].color, p.x, p.y + 1, -.5);
-    if (kind === 'wings') w.skyCorn(w.dist + 16, w.dist + this.speed * dur - 4);
+    if (kind === 'swim') { p.enterPond(); w.pondCorn(p.pond, w.dist + this.speed * .95, w.dist + this.speed * dur - 3); }
   },
 
   play(dt) {
@@ -92,22 +91,26 @@ const Game = {
     for (let i = 0; i < n && !hit; i++) { w.dist += this.speed * h; hit = p.step(h, w); }
     const ds = w.dist - before; w.dist = before; w.update(dt, this.time, ds); w.generate(this.speed);
 
-    run.score += ds * Save.data.level * (p.has('double') ? 2 : 1);
+    run.score += ds * Save.data.level;
     Save.progress('dist', w.dist);
-    const pull = p.has('magnet'), cy = p.y + (p.slide > 0 ? .4 : .8);
+    const kids = p.has('family') ? p.kids : [], pop = w.pop = p.has('popcorn'), cy = p.y + (p.slide > 0 ? .4 : .8);
     w.corn = w.corn.filter(c => {
       const z = c.d - w.dist;
-      if (pull && z < 13 && z > -2 && Math.abs(c.y - cy) < 5) { const k = Math.min(1, dt * 11); c.x += (p.x - c.x) * k; c.y += (cy - c.y) * k; c.d -= Math.max(0, z) * k * .6; }
-      if (Math.abs(z) < .9 && Math.abs(c.x - p.x) < 1 && Math.abs(c.y - cy) < 1.15) {
-        run.corn++; Sound.play('corn'); this.burst(3, '#ffd93b', c.x, c.y, -z, 2.4); Save.progress('corn', 1); Save.progress('runCorn', run.corn); return false;
+      const mine = Math.abs(z) < .9 && Math.abs(c.x - p.x) < 1 && Math.abs(c.y - cy) < 1.15;
+      if (mine || kids.some(k => Math.abs(z + KID_Z) < .9 && Math.abs(c.x - k.position.x) < 1 && c.y > k.position.y - .6 && c.y < k.position.y + 2.7)) {
+        const n = pop ? 2 : 1; run.corn += n; if (pop) run.score += 5 * Save.data.level;
+        Sound.play('corn'); this.burst(pop ? 6 : 3, pop ? '#ffffff' : '#ffd93b', c.x, c.y, -z, pop ? 3.4 : 2.4); Save.progress('corn', n); Save.progress('runCorn', run.corn); return false;
       }
       return true;
     });
     w.items = w.items.filter(o => { if (Math.abs(o.d - w.dist) < 1.1 && Math.abs(o.x - p.x) < 1.2 && Math.abs(o.y - cy) < 1.7) { w.release(o); this.collect(o.kind); return false; } return true; });
     const name = w.applyBiome(w.dist); if (name) UI.toast(name);
 
+    if (p.flapped) { p.flapped = false; this.burst(7, '#ffffff', p.x, p.y + .6, .2, 2.6); }
+    if (p.splash) { p.splash = false; this.burst(16, '#ffffff', p.x, WATER_Y + .1, 0, 4); this.burst(8, '#8fe6f5', p.x, WATER_Y + .1, 0, 5); }
+    if (p.pond && !p.air && (this.foam = (this.foam || 0) - dt) < 0) { this.foam = .06; this.burst(1, '#ffffff', p.x + rnd(-.6, .6), WATER_Y + .05, .6, 1.5); }
     if (hit) {
-      if (p.has('bubble')) { p.power.bubble = 0; p.inv = 1.4; Sound.play('pop'); this.burst(22, '#9fe4ff', p.x, p.y + 1, 0, 5); }
+      if (p.has('ring')) { p.bounce(); this.shake = .2; Sound.play('boing'); this.burst(11, '#e0303c', p.x, p.y + .8, 0, 5); this.burst(11, '#ffffff', p.x, p.y + .8, 0, 5); }
       else if (hit === 'crash' || p.stumble > 0) this.crash();
       else { p.stumble = 5; p.rebound = .3; this.shake = .25; Sound.play('bump'); this.burst(8, DUCK_LOOK[p.duckId].body, p.x, p.y + 1, 0); }
     }
@@ -117,10 +120,10 @@ const Game = {
   frame(dt) {
     this.time += dt; const p = this.player, w = this.world;
     if (this.mode === 'pause') { this.renderer.render(this.scene, this.camera); return; }
-    const frozen = this.countdown > 0;
+    const frozen = this.countdown > 0; if (this.mode !== 'play') w.pop = false;
     if (this.mode === 'play') this.play(dt);
     if (this.mode !== 'play' || frozen) w.update(dt, this.time, 0);
-    if (!frozen) { p.animate(dt, this.time, this.speed || 13, this.mode); p.animateChef(dt, this.time, this.mode); }
+    if (!frozen) { p.animate(dt, this.time, this.speed || 13, this.mode); p.animateChef(dt, this.time, this.mode); p.animateKids(dt, this.time, w, this.mode); }
     this.fxStep(dt); this.moveCamera(dt); this.watchFps(dt);
     this.renderer.render(this.scene, this.camera);
   },
@@ -136,16 +139,17 @@ const Game = {
     // gira alrededor del pato: de frente (menú) a espaldas (carrera)
     const panel = document.body.dataset.screen === 'panel', side = !tall && innerWidth >= 760;
     const off = side ? (panel ? -1.7 : 1.3) : 0, rad = (tall ? 5.2 : 5.4) + (tall ? .9 : .6) * e, ang = Math.PI * (1 - e) - (1 - e) * .35;
-    const fy = p.y > 2 ? p.y * .8 : p.y * .35; this.cy = this.cy === undefined ? fy : this.cy + (fy - this.cy) * Math.min(1, dt * 6);
+    const py = Math.max(p.y, SWIM_Y), fy = py > 2 ? py * .8 : py * .35; this.cy = this.cy === undefined ? fy : this.cy + (fy - this.cy) * Math.min(1, dt * 6);
     this.off = this.off === undefined ? off : this.off + (off - this.off) * Math.min(1, dt * 7);
     const near = this.mode === 'play' && (p.chase > 0 || p.stumble > 0) ? 1 : 0;
     this.back = (this.back || 0) + (near - (this.back || 0)) * Math.min(1, dt * 3);
-    const px = p.x * .78 * e, x = px + Math.sin(ang) * rad + this.off * (1 - e), y = 1.9 + (tall ? 2.9 : 2.4) * e + this.cy + this.back * .7 * e, z = Math.cos(ang) * rad + this.back * 1.3 * e;
+    const px = p.x * (.78 + .14 * Math.min(1, Math.max(0, Math.abs(p.x) - LANE) / 3)) * e, x = px + Math.sin(ang) * rad + this.off * (1 - e), y = 1.9 + (tall ? 2.9 : 2.4) * e + this.cy + this.back * .7 * e, z = Math.cos(ang) * rad + this.back * 1.3 * e;
     const low = tall ? (panel ? -.75 : .55) : 1.25;
     this.shake = Math.max(0, this.shake - dt); const s = this.calm ? 0 : this.shake * .5;
     c.position.set(x + rnd(-s, s), y + rnd(-s, s), z);
     c.lookAt(px + this.off * (1 - e), low + (1.3 - low) * e + this.cy, -5.5 * e);
     bend.uBend.value.x = this.mode === 'menu' ? 0 : Math.sin(this.world.dist / 170) * .0013 * e;
+    this.world.sun.position.z = -9 + 16 * (2 * e - 1); // la luz siempre cae del lado de la cámara
     this.world.sky.position.copy(c.position); this.world.hills.position.set(c.position.x, 0, c.position.z);
   },
   // Si el equipo va justo, baja la resolución.
